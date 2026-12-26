@@ -92,9 +92,10 @@ local function createObjectFactory(classInternals,constructor)
 
 	return function(...)
 		local object = setmetatable({},objectMetatable)
+		local prev = currObj
 		currObj = object
 		populateObjectPriv(object,constructor,...)
-		currObj = nil
+		currObj = prev
 		return object
 	end
 end
