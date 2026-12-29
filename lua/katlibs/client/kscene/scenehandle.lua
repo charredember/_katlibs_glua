@@ -98,6 +98,47 @@ return function(internal)
         end
     end
 
+    local function setupHandle(priv)
+        local uid = priv.UID
+        local modelMatrix = priv.ModelMatrix
+        local bones = priv.Bones
+        local drawFunctions = priv.DrawFunctions
+
+        for i,drawGroup in pairs(priv.DrawGroups) do
+            local multiMesh = drawGroup.MultiMesh
+
+            drawFunctions[i] = function()
+                if not mm_IsValid(multiMesh) then
+                    internal.RemoveFromRenderStack(uid)
+                    return
+                end
+
+                if priv.NoDraw then return end
+                c_PushModelMatrix(modelMatrix)
+                setLighting(priv:Lighting())
+                local clips = priv.Clips
+                if clips then setupClips(clips,modelMatrix) end
+                mm_Draw(multiMesh,bones)
+                if clips then cleanupClips(clips) end
+                c_PopModelMatrix()
+            end
+        end
+    end
+
+    local function publishHandleToDrawStack(priv,styleID)
+        if not priv.Valid then return end
+
+        local uid = priv.UID
+        local drawFunctions = priv.DrawFunctions
+
+        for i,drawGroup in pairs(priv.DrawGroups) do
+            local renderGroup = drawGroup.RenderGroup
+            local styleOptions = drawGroup.RenderStyles
+            local renderStyle = styleID and styleOptions[styleID] or styleOptions[DEFAULT_STYLE_INDEX]
+            internal.AddToRenderStack(uid,renderStyle,renderGroup,drawFunctions[i])
+        end
+    end
+
     ---@param priv _KSceneHandlePriv
     local function destroy(priv)
         if not priv.Valid then return end
@@ -124,43 +165,21 @@ return function(internal)
         uidItr = uid
 
         local modelMatrix = Matrix()
-        local bones = {}
         ---@class _KSceneHandlePriv
         local priv = {
             Valid = true,
             UID = uid,
             ModelMatrix = modelMatrix,
-            Bones = bones,
+            Bones = {},
             DrawGroups = drawGroups,
+            DrawFunctions = {},
             NoDraw = false,
             Lighting = getWorldLightingFunc(modelMatrix),
             Clips = nil,
         }
 
-        for _,drawGroup in pairs(priv.DrawGroups) do
-            local multiMesh = drawGroup.MultiMesh
-            local renderGroup = drawGroup.RenderGroup
-
-            local function draw()
-                if not mm_IsValid(multiMesh) then
-                    internal.RemoveFromRenderStack(uid)
-                    return
-                end
-
-                if priv.NoDraw then return end
-                c_PushModelMatrix(modelMatrix)
-                setLighting(priv:Lighting())
-                local clips = priv.Clips
-                if clips then setupClips(clips,modelMatrix) end
-                mm_Draw(multiMesh,bones)
-                if clips then cleanupClips(clips) end
-                c_PopModelMatrix()
-            end
-
-            local styleOptions = drawGroup.RenderStyles
-            local renderStyle = styleID and styleOptions[styleID] or styleOptions[DEFAULT_STYLE_INDEX]
-            internal.AddToRenderStack(uid,renderStyle,renderGroup,draw)
-        end
+        setupHandle(priv)
+        publishHandleToDrawStack(priv,styleID)
 
         return instantiate(priv)
     end
@@ -238,6 +257,15 @@ return function(internal)
             Distance = normal:Dot(pos),
             Local = isLocal == true,
         }
+    end
+
+    ---CLIENT<br/>
+    ---Changes the style of this handle's scene.<br/>
+    ---@param styleID integer
+    function KSceneHandle:SetStyle(styleID)
+        local priv = getPriv(self)
+        internal.RemoveFromRenderStack(priv.UID)
+        publishHandleToDrawStack(priv,styleID)
     end
 
     ---CLIENT<br/>
