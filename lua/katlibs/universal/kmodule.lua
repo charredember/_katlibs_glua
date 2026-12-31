@@ -81,10 +81,10 @@ local getPriv
 ---A pcall wrapper for code that allows for modular code that can be stopped at any time.
 ---@class KModule
 ---@overload fun(moduleName: string, entryPoint: fun(...), env : table?): KModule
-KModule,getPriv = KClass(function(moduleName,entryPoint,env)
+KModule,getPriv = KClass(function(moduleName,entryPoint,callerEnv)
     KError.ValidateArg("moduleName",KVarConditions.String(moduleName))
     KError.ValidateArg("entryPoint",KVarConditions.Function(entryPoint))
-    if env then KError.ValidateArg("env",KVarConditions.Table(env)) end
+    if callerEnv then KError.ValidateArg("callerEnv",KVarConditions.Table(callerEnv)) end
 
     if activeModules[moduleName] then activeModules[moduleName]:Dispose() end
 
@@ -255,8 +255,7 @@ KModule,getPriv = KClass(function(moduleName,entryPoint,env)
         end
     end
 
-    local parentEnv = getfenv(KClass.ConstructorStackSize())
-    local moduleEnv = setmetatable(env or {},{__index = parentEnv})
+    local moduleEnv = setmetatable({},{__index = callerEnv})
     do --env setup
         if SERVER then
             obscureGlobalFunctionsInEnv(moduleEnv,"util",{
@@ -281,7 +280,14 @@ KModule,getPriv = KClass(function(moduleName,entryPoint,env)
         }
 
         moduleEnv.CompileString = function(code,id,handleError)
-            return setfenv(CompileString(code,id,handleError),moduleEnv)
+            local result = CompileString(code,id,handleError)
+
+            if isfunction(result) then
+                ---@cast result function
+                setfenv(result,moduleEnv)
+            end
+
+            return result
         end
 
         moduleEnv._G = moduleEnv
