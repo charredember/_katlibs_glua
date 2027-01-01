@@ -1,5 +1,5 @@
 ---@class KState
-local BASE_STATE
+local BASE_STATE = {}
 do
     ---SHARED<br/>
     ---Callback when entering this state in a statemachine.<br/>
